@@ -2,7 +2,16 @@ import { useState, useEffect } from 'react'
 import RepuestoList from './components/RepuestoList'
 import RepuestoForm from './components/RepuestoForm'
 import SearchBar from './components/SearchBar'
-import { saveRepuestos, loadRepuestos } from './utils/storage'
+import Login from './components/Login'
+import BulkImport from './components/BulkImport'
+import {
+  subscribeToRepuestos,
+  createRepuesto,
+  updateRepuesto as updateRepuestoRemote,
+  deleteRepuesto as deleteRepuestoRemote,
+  updateStock as updateStockRemote
+} from './utils/firestore'
+import { verifyCredentials, saveAuthSession, loadAuthSession, clearAuthSession } from './utils/auth'
 import './App.css'
 
 function App() {
@@ -10,51 +19,62 @@ function App() {
   const [searchTerm, setSearchTerm] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [editingRepuesto, setEditingRepuesto] = useState(null)
-  const [isLoaded, setIsLoaded] = useState(false)
+  const [isSyncing, setIsSyncing] = useState(true)
+  const [syncError, setSyncError] = useState('')
+  const [authUser, setAuthUser] = useState(() => loadAuthSession())
+  const [authError, setAuthError] = useState('')
+  const [showImportPanel, setShowImportPanel] = useState(false)
+  const [importResult, setImportResult] = useState(null)
+  const [isImporting, setIsImporting] = useState(false)
 
-  // Cargar datos del localStorage al iniciar
   useEffect(() => {
-    const loaded = loadRepuestos()
-    if (loaded && Array.isArray(loaded)) {
-      setRepuestos(loaded)
-    }
-    setIsLoaded(true)
+    const unsubscribe = subscribeToRepuestos(
+      (items) => {
+        setRepuestos(items)
+        setIsSyncing(false)
+        setSyncError('')
+      },
+      () => {
+        setSyncError('No se pudieron sincronizar los repuestos con Firebase.')
+        setIsSyncing(false)
+      }
+    )
+
+    return () => unsubscribe?.()
   }, [])
 
-  // Guardar en localStorage cuando cambien los repuestos (solo después de cargar)
-  useEffect(() => {
-    if (isLoaded) {
-      const saved = saveRepuestos(repuestos)
-      if (!saved) {
-        console.warn('No se pudieron guardar los datos en localStorage')
-      }
-    }
-  }, [repuestos, isLoaded])
-
   // Agregar nuevo repuesto
-  const handleAddRepuesto = (repuesto) => {
-    const newRepuesto = {
-      id: Date.now().toString(),
-      ...repuesto,
-      stock: parseInt(repuesto.stock) || 0
+  const handleAddRepuesto = async (repuesto) => {
+    try {
+      await createRepuesto(repuesto)
+      setShowForm(false)
+    } catch (error) {
+      console.error('Error al crear repuesto:', error)
+      alert('No se pudo crear el repuesto. Revisá tu conexión e intentá nuevamente.')
     }
-    setRepuestos([...repuestos, newRepuesto])
-    setShowForm(false)
   }
 
   // Actualizar repuesto existente
-  const handleUpdateRepuesto = (updatedRepuesto) => {
-    setRepuestos(repuestos.map(rep => 
-      rep.id === updatedRepuesto.id ? updatedRepuesto : rep
-    ))
-    setEditingRepuesto(null)
-    setShowForm(false)
+  const handleUpdateRepuesto = async (updatedRepuesto) => {
+    try {
+      await updateRepuestoRemote(updatedRepuesto.id, updatedRepuesto)
+      setEditingRepuesto(null)
+      setShowForm(false)
+    } catch (error) {
+      console.error('Error al actualizar repuesto:', error)
+      alert('No se pudo actualizar el repuesto. Intentá nuevamente.')
+    }
   }
 
   // Eliminar repuesto
-  const handleDeleteRepuesto = (id) => {
+  const handleDeleteRepuesto = async (id) => {
     if (window.confirm('¿Estás seguro de que deseas eliminar este repuesto?')) {
-      setRepuestos(repuestos.filter(rep => rep.id !== id))
+      try {
+        await deleteRepuestoRemote(id)
+      } catch (error) {
+        console.error('Error al eliminar repuesto:', error)
+        alert('No se pudo eliminar el repuesto. Revisá la conexión.')
+      }
     }
   }
 
@@ -65,14 +85,40 @@ function App() {
   }
 
   // Actualizar stock (sumar o restar)
-  const handleUpdateStock = (id, cantidad) => {
-    setRepuestos(repuestos.map(rep => {
-      if (rep.id === id) {
-        const newStock = Math.max(0, rep.stock + cantidad)
-        return { ...rep, stock: newStock }
+  const handleUpdateStock = async (id, cantidad) => {
+    const current = repuestos.find(rep => rep.id === id)
+    if (!current) return
+
+    try {
+      const newStock = Math.max(0, (current.stock || 0) + cantidad)
+      await updateStockRemote(id, newStock)
+    } catch (error) {
+      console.error('Error al actualizar stock:', error)
+      alert('No se pudo actualizar el stock. Intentá nuevamente.')
+    }
+  }
+
+  const handleBulkImport = async (items) => {
+    setIsImporting(true)
+    setImportResult(null)
+    let successCount = 0
+    let errorCount = 0
+
+    for (const item of items) {
+      try {
+        await createRepuesto(item)
+        successCount += 1
+      } catch (error) {
+        console.error('Error al importar fila:', error)
+        errorCount += 1
       }
-      return rep
-    }))
+    }
+
+    setImportResult({ successCount, errorCount })
+    setIsImporting(false)
+    if (successCount && !showImportPanel) {
+      setShowImportPanel(true)
+    }
   }
 
   // Filtrar repuestos según búsqueda
@@ -87,20 +133,69 @@ function App() {
     )
   })
 
+  const handleLogin = ({ username, password }) => {
+    if (verifyCredentials(username, password)) {
+      saveAuthSession(username)
+      setAuthUser({ username })
+      setAuthError('')
+    } else {
+      setAuthError('Usuario o contraseña incorrectos')
+    }
+  }
+
+  const handleLogout = () => {
+    clearAuthSession()
+    setAuthUser(null)
+    setAuthError('')
+  }
+
+  if (!authUser) {
+    return (
+      <div className="auth-wrapper">
+        <Login onLogin={handleLogin} errorMessage={authError} />
+      </div>
+    )
+  }
+
   return (
     <div className="app">
       <header className="app-header">
         <h1>🔧 Control de Stock - Repuestos</h1>
-        <button 
-          className="btn btn-primary"
-          onClick={() => {
-            setEditingRepuesto(null)
-            setShowForm(!showForm)
-          }}
-        >
-          {showForm ? 'Cancelar' : '+ Agregar Repuesto'}
-        </button>
+        <div className="header-actions">
+          <div className="user-chip">
+            <span>{authUser.username}</span>
+            <button className="btn btn-secondary" onClick={handleLogout}>
+              Cerrar sesión
+            </button>
+          </div>
+          <button
+            className="btn btn-secondary"
+            onClick={() => setShowImportPanel(prev => !prev)}
+          >
+            {showImportPanel ? 'Ocultar importación' : 'Importar CSV'}
+          </button>
+          <button 
+            className="btn btn-primary"
+            onClick={() => {
+              setEditingRepuesto(null)
+              setShowForm(!showForm)
+            }}
+          >
+            {showForm ? 'Cancelar' : '+ Agregar Repuesto'}
+          </button>
+        </div>
       </header>
+
+      {syncError && <div className="alert alert-error">{syncError}</div>}
+
+      {showImportPanel && (
+        <BulkImport
+          onImport={handleBulkImport}
+          isProcessing={isImporting}
+          importResult={importResult}
+          onClose={() => setShowImportPanel(false)}
+        />
+      )}
 
       {showForm && (
         <RepuestoForm
@@ -114,19 +209,25 @@ function App() {
         />
       )}
 
-      <SearchBar 
-        searchTerm={searchTerm}
-        onSearchChange={setSearchTerm}
-        totalRepuestos={repuestos.length}
-        filteredCount={filteredRepuestos.length}
-      />
+      {isSyncing ? (
+        <div className="loading-state">Cargando repuestos desde Firebase...</div>
+      ) : (
+        <>
+          <SearchBar 
+            searchTerm={searchTerm}
+            onSearchChange={setSearchTerm}
+            totalRepuestos={repuestos.length}
+            filteredCount={filteredRepuestos.length}
+          />
 
-      <RepuestoList
-        repuestos={filteredRepuestos}
-        onEdit={handleEditRepuesto}
-        onDelete={handleDeleteRepuesto}
-        onUpdateStock={handleUpdateStock}
-      />
+          <RepuestoList
+            repuestos={filteredRepuestos}
+            onEdit={handleEditRepuesto}
+            onDelete={handleDeleteRepuesto}
+            onUpdateStock={handleUpdateStock}
+          />
+        </>
+      )}
     </div>
   )
 }

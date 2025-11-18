@@ -1,0 +1,61 @@
+.import-panel {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 24px;
+  margin: 20px 30px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.import-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.import-instructions {
+  margin: 0;
+  padding-left: 20px;
+  color: #4b5563;
+}
+
+.import-result {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.import-result-errors {
+  margin-top: 8px;
+  color: #b91c1c;
+}
+
+.btn.outline {
+  background: transparent;
+  border: 1px solid #d1d5db;
+  color: #374151;
+}
+
+.btn.outline:hover {
+  background: rgba(55, 65, 81, 0.05);
+}
+
+@media (max-width: 640px) {
+  .import-panel {
+    margin: 20px;
+  }
+}
+
+
