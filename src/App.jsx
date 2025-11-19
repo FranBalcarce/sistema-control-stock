@@ -8,8 +8,7 @@ import {
   subscribeToRepuestos,
   createRepuesto,
   updateRepuesto as updateRepuestoRemote,
-  deleteRepuesto as deleteRepuestoRemote,
-  updateStock as updateStockRemote
+  deleteRepuesto as deleteRepuestoRemote
 } from './utils/firestore'
 import { verifyCredentials, saveAuthSession, loadAuthSession, clearAuthSession } from './utils/auth'
 import './App.css'
@@ -42,6 +41,24 @@ function App() {
 
     return () => unsubscribe?.()
   }, [])
+
+  const getVariants = (repuesto) => {
+    if (Array.isArray(repuesto.variantes) && repuesto.variantes.length > 0) {
+      return repuesto.variantes
+    }
+    if (repuesto.marca || repuesto.codigo) {
+      return [{
+        marca: repuesto.marca || '',
+        codigo: repuesto.codigo || '',
+        precio: repuesto.precio || 0,
+        stock: repuesto.stock || 0
+      }]
+    }
+    return []
+  }
+
+  const getTotalStock = (repuesto) =>
+    getVariants(repuesto).reduce((sum, variant) => sum + (variant.stock || 0), 0)
 
   // Agregar nuevo repuesto
   const handleAddRepuesto = async (repuesto) => {
@@ -84,16 +101,30 @@ function App() {
     setShowForm(true)
   }
 
-  // Actualizar stock (sumar o restar)
-  const handleUpdateStock = async (id, cantidad) => {
-    const current = repuestos.find(rep => rep.id === id)
-    if (!current) return
+  const handleUpdateVariantStock = async (repuesto, variantIndex, delta) => {
+    const currentVariants = getVariants(repuesto)
+    const currentVariant = currentVariants[variantIndex]
+    if (!currentVariant) return
+
+    const variants = currentVariants.map((variant, index) => {
+      if (index !== variantIndex) return variant
+      const newStock = Math.max(0, (variant.stock || 0) + delta)
+      if (newStock === (variant.stock || 0)) {
+        return variant
+      }
+      return { ...variant, stock: newStock }
+    })
+
+    if (variants[variantIndex] === currentVariant) return
 
     try {
-      const newStock = Math.max(0, (current.stock || 0) + cantidad)
-      await updateStockRemote(id, newStock)
+      await updateRepuestoRemote(repuesto.id, {
+        nombre: repuesto.nombre,
+        modelo: repuesto.modelo,
+        variantes
+      })
     } catch (error) {
-      console.error('Error al actualizar stock:', error)
+      console.error('Error al actualizar stock de la variante:', error)
       alert('No se pudo actualizar el stock. Intentá nuevamente.')
     }
   }
@@ -123,13 +154,20 @@ function App() {
 
   // Filtrar repuestos según búsqueda
   const filteredRepuestos = repuestos.filter(repuesto => {
-    const search = searchTerm.toLowerCase()
+    const search = searchTerm.trim().toLowerCase()
+    if (!search) return true
+
+    const variants = getVariants(repuesto)
+    const variantMatch = variants.some(variant =>
+      variant.marca?.toLowerCase().includes(search) ||
+      variant.codigo?.toLowerCase().includes(search)
+    )
+
     return (
-      repuesto.nombre.toLowerCase().includes(search) ||
-      repuesto.id.toLowerCase().includes(search) ||
-      repuesto.marca.toLowerCase().includes(search) ||
-      repuesto.modelo.toLowerCase().includes(search) ||
-      repuesto.codigo?.toLowerCase().includes(search)
+      repuesto.nombre?.toLowerCase().includes(search) ||
+      repuesto.id?.toLowerCase().includes(search) ||
+      repuesto.modelo?.toLowerCase().includes(search) ||
+      variantMatch
     )
   })
 
@@ -224,7 +262,7 @@ function App() {
             repuestos={filteredRepuestos}
             onEdit={handleEditRepuesto}
             onDelete={handleDeleteRepuesto}
-            onUpdateStock={handleUpdateStock}
+            onUpdateVariantStock={handleUpdateVariantStock}
           />
         </>
       )}

@@ -2,17 +2,55 @@ import { useRef, useState } from 'react'
 import Papa from 'papaparse'
 import './BulkImport.css'
 
-const REQUIRED_FIELDS = ['nombre', 'marca', 'modelo']
+const REQUIRED_FIELDS = ['nombre', 'marca', 'modelo', 'precio', 'stock']
 
 const sanitizeValue = (value) => (typeof value === 'string' ? value.trim() : value ?? '')
 
+const buildVariantsFromRow = (row) => {
+  const variants = []
+
+  const pushVariant = (marcaRaw, codigoRaw, precioRaw, stockRaw) => {
+    const marca = sanitizeValue(marcaRaw)
+    if (!marca) return
+    variants.push({
+      marca,
+      codigo: sanitizeValue(codigoRaw),
+      precio: Number(precioRaw) || 0,
+      stock: Math.max(0, parseInt(stockRaw, 10) || 0)
+    })
+  }
+
+  // Marca/código principales
+  pushVariant(row.marca, row.codigo, row.precio, row.stock)
+
+  // Columnas marca_2, marca_3, etc.
+  Object.keys(row)
+    .filter((key) => /^marca_\d+$/i.test(key))
+    .forEach((key) => {
+      const index = key.split('_')[1]
+      pushVariant(
+        row[key],
+        row[`codigo_${index}`],
+        row[`precio_${index}`],
+        row[`stock_${index}`]
+      )
+    })
+
+  // Columna "variantes" con formato Marca:Codigo:Precio:Stock
+  if (row.variantes) {
+    row.variantes.split('|').forEach((combo) => {
+      const [marca, codigo, precio, stock] = combo.split(':')
+      pushVariant(marca, codigo, precio, stock)
+    })
+  }
+
+  return variants
+}
+
 const normalizeRow = (row) => ({
   nombre: sanitizeValue(row.nombre),
-  marca: sanitizeValue(row.marca),
   modelo: sanitizeValue(row.modelo),
-  codigo: sanitizeValue(row.codigo),
-  precio: Number(row.precio) || 0,
-  stock: Math.max(0, parseInt(row.stock, 10) || 0)
+  variantes: buildVariantsFromRow(row)
 })
 
 const BulkImport = ({ onImport, isProcessing, importResult, onClose }) => {
@@ -29,6 +67,17 @@ const BulkImport = ({ onImport, isProcessing, importResult, onClose }) => {
     )
     if (missingFields.length) {
       return `Fila ${index + 1}: faltan ${missingFields.join(', ')}`
+    }
+
+    const variantes = buildVariantsFromRow(row)
+    if (variantes.length === 0) {
+      return `Fila ${index + 1}: agregá al menos una marca`
+    }
+    const invalidPrecioStock = variantes.some(
+      (variant) => typeof variant.precio !== 'number' || isNaN(variant.precio)
+    )
+    if (invalidPrecioStock) {
+      return `Fila ${index + 1}: verificá precios y stock de cada marca`
     }
     return null
   }
@@ -83,8 +132,8 @@ const BulkImport = ({ onImport, isProcessing, importResult, onClose }) => {
 
   const handleDownloadTemplate = () => {
     const csvContent =
-      'nombre,marca,modelo,codigo,precio,stock\n' +
-      'Filtro de aceite,Toyota,Corolla,FA-123,15000,10\n'
+      'nombre,marca,modelo,codigo,precio,stock,marca_2,codigo_2,precio_2,stock_2\n' +
+      'Filtro de aceite,Toyota,Corolla,FA-123,15000,10,ACME,FA-999,18000,5\n'
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -123,8 +172,9 @@ const BulkImport = ({ onImport, isProcessing, importResult, onClose }) => {
       </div>
 
       <ul className="import-instructions">
-        <li>El archivo debe tener las columnas: nombre, marca, modelo, codigo, precio, stock.</li>
-        <li>Los campos nombre, marca y modelo son obligatorios.</li>
+        <li>Columnas mínimas: nombre, marca, modelo, codigo, precio, stock.</li>
+        <li>Para más marcas del mismo repuesto, agregá columnas <code>marca_2</code>, <code>codigo_2</code>, <code>precio_2</code>, <code>stock_2</code> (y así sucesivamente) o usá la columna <code>variantes</code> con el formato <em>Marca:Codigo:Precio:Stock</em>.</li>
+        <li>Los campos nombre, marca, modelo, precio y stock son obligatorios.</li>
         <li>Podés exportar un Excel como CSV (Archivo &gt; Guardar como &gt; CSV).</li>
       </ul>
 

@@ -1,25 +1,35 @@
 import { useState, useEffect } from 'react'
 import './RepuestoForm.css'
 
+const blankVariant = () => ({ marca: '', codigo: '', precio: '', stock: '0' })
+
 function RepuestoForm({ repuesto, onAdd, onUpdate, onCancel }) {
   const [formData, setFormData] = useState({
     nombre: '',
-    marca: '',
     modelo: '',
-    codigo: '',
-    precio: '',
-    stock: '0'
+    variantes: [blankVariant()]
   })
 
   useEffect(() => {
     if (repuesto) {
+      const variantes = Array.isArray(repuesto.variantes) && repuesto.variantes.length > 0
+        ? repuesto.variantes
+        : [{
+            marca: repuesto.marca || '',
+            codigo: repuesto.codigo || ''
+          }]
+
       setFormData({
         nombre: repuesto.nombre || '',
-        marca: repuesto.marca || '',
         modelo: repuesto.modelo || '',
-        codigo: repuesto.codigo || '',
         precio: repuesto.precio || '',
-        stock: repuesto.stock?.toString() || '0'
+        stock: repuesto.stock?.toString() || '0',
+        variantes: variantes.map(variant => ({
+          marca: variant.marca || '',
+          codigo: variant.codigo || '',
+          precio: variant.precio?.toString() || '',
+          stock: (variant.stock ?? '').toString() || '0'
+        }))
       })
     }
   }, [repuesto])
@@ -32,18 +42,59 @@ function RepuestoForm({ repuesto, onAdd, onUpdate, onCancel }) {
     }))
   }
 
+  const handleVariantChange = (index, field, value) => {
+    setFormData(prev => {
+      const variantes = [...prev.variantes]
+      variantes[index] = {
+        ...variantes[index],
+        [field]: value
+      }
+      return { ...prev, variantes }
+    })
+  }
+
+  const handleAddVariant = () => {
+    setFormData(prev => ({
+      ...prev,
+      variantes: [...prev.variantes, blankVariant()]
+    }))
+  }
+
+  const handleRemoveVariant = (index) => {
+    setFormData(prev => {
+      if (prev.variantes.length === 1) return prev
+      const variantes = prev.variantes.filter((_, i) => i !== index)
+      return { ...prev, variantes }
+    })
+  }
+
   const handleSubmit = (e) => {
     e.preventDefault()
     
-    if (!formData.nombre || !formData.marca || !formData.modelo) {
-      alert('Por favor completa los campos obligatorios: Nombre, Marca y Modelo')
+    if (!formData.nombre || !formData.modelo) {
+      alert('Por favor completa los campos obligatorios: Nombre y Modelo')
+      return
+    }
+
+    const variantesLimpias = formData.variantes
+      .map(variant => ({
+        marca: variant.marca?.trim() || '',
+        codigo: variant.codigo?.trim() || '',
+        precio: parseFloat(variant.precio) || 0,
+        stock: Math.max(0, parseInt(variant.stock, 10) || 0)
+      }))
+      .filter(variant => variant.marca)
+
+    if (variantesLimpias.length === 0) {
+      alert('Agrega al menos una marca para este repuesto')
       return
     }
 
     const repuestoData = {
       ...formData,
       precio: parseFloat(formData.precio) || 0,
-      stock: parseInt(formData.stock) || 0
+      stock: parseInt(formData.stock) || 0,
+      variantes: variantesLimpias
     }
 
     if (repuesto) {
@@ -75,21 +126,6 @@ function RepuestoForm({ repuesto, onAdd, onUpdate, onCancel }) {
 
         <div className="form-row">
           <div className="form-group">
-            <label htmlFor="marca">
-              Marca <span className="required">*</span>
-            </label>
-            <input
-              type="text"
-              id="marca"
-              name="marca"
-              value={formData.marca}
-              onChange={handleChange}
-              placeholder="Ej: Toyota"
-              required
-            />
-          </div>
-
-          <div className="form-group">
             <label htmlFor="modelo">
               Modelo <span className="required">*</span>
             </label>
@@ -105,45 +141,72 @@ function RepuestoForm({ repuesto, onAdd, onUpdate, onCancel }) {
           </div>
         </div>
 
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor="codigo">Código</label>
-            <input
-              type="text"
-              id="codigo"
-              name="codigo"
-              value={formData.codigo}
-              onChange={handleChange}
-              placeholder="Código del repuesto"
-            />
+        <div className="form-group variant-section">
+          <div className="variant-header">
+            <label>
+              Marcas y códigos <span className="required">*</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleAddVariant}
+            >
+              + Agregar otra marca
+            </button>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="precio">Precio</label>
-            <input
-              type="number"
-              id="precio"
-              name="precio"
-              value={formData.precio}
-              onChange={handleChange}
-              placeholder="0.00"
-              step="0.01"
-              min="0"
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="stock">Stock Inicial</label>
-            <input
-              type="number"
-              id="stock"
-              name="stock"
-              value={formData.stock}
-              onChange={handleChange}
-              placeholder="0"
-              min="0"
-            />
-          </div>
+          {formData.variantes.map((variant, index) => (
+            <div className="variant-row" key={`variant-${index}`}>
+              <div className="variant-field">
+                <input
+                  type="text"
+                  placeholder="Marca"
+                  value={variant.marca}
+                  onChange={(e) => handleVariantChange(index, 'marca', e.target.value)}
+                  required
+                />
+              </div>
+              <div className="variant-field">
+                <input
+                  type="text"
+                  placeholder="Código (opcional)"
+                  value={variant.codigo}
+                  onChange={(e) => handleVariantChange(index, 'codigo', e.target.value)}
+                />
+              </div>
+              <div className="variant-field">
+                <input
+                  type="number"
+                  placeholder="Precio"
+                  value={variant.precio}
+                  onChange={(e) => handleVariantChange(index, 'precio', e.target.value)}
+                  step="0.01"
+                  min="0"
+                  required
+                />
+              </div>
+              <div className="variant-field">
+                <input
+                  type="number"
+                  placeholder="Stock"
+                  value={variant.stock}
+                  onChange={(e) => handleVariantChange(index, 'stock', e.target.value)}
+                  min="0"
+                  required
+                />
+              </div>
+              {formData.variantes.length > 1 && (
+                <button
+                  type="button"
+                  className="btn variant-remove"
+                  onClick={() => handleRemoveVariant(index)}
+                  title="Eliminar marca"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          ))}
         </div>
 
         <div className="form-actions">

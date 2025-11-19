@@ -1,7 +1,7 @@
 import RepuestoItem from './RepuestoItem'
 import './RepuestoList.css'
 
-function RepuestoList({ repuestos, onEdit, onDelete, onUpdateStock }) {
+function RepuestoList({ repuestos, onEdit, onDelete, onUpdateVariantStock }) {
   if (repuestos.length === 0) {
     return (
       <div className="empty-state">
@@ -17,11 +17,9 @@ function RepuestoList({ repuestos, onEdit, onDelete, onUpdateStock }) {
           <tr>
             <th>ID</th>
             <th>Nombre</th>
-            <th>Marca</th>
             <th>Modelo</th>
-            <th>Código</th>
-            <th>Precio</th>
-            <th>Stock</th>
+            <th>Marcas / Códigos / Precio / Stock</th>
+            <th>Stock total</th>
             <th>Acciones</th>
           </tr>
         </thead>
@@ -32,7 +30,7 @@ function RepuestoList({ repuestos, onEdit, onDelete, onUpdateStock }) {
               repuesto={repuesto}
               onEdit={onEdit}
               onDelete={onDelete}
-              onUpdateStock={onUpdateStock}
+              onUpdateVariantStock={onUpdateVariantStock}
             />
           ))}
         </tbody>

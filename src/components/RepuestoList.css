@@ -45,6 +45,10 @@
   color: #333;
 }
 
+.variant-cell {
+  min-width: 280px;
+}
+
 @media (max-width: 768px) {
   .repuesto-list-container {
     padding: 15px;
